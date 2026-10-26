@@ -16,9 +16,7 @@ use crate::envelope::{EffectEnvelope, Envelope, Refusal, negotiate, negotiate_ef
 use crate::events::input::{
     MAX_INPUT_PRODUCERS, PRODUCER_QUEUE_CAPACITY, PanicEpoch, SourceId, TimedEvent,
 };
-use crate::host::{
-    HostAudioProcessor, HostMainThread, HostShared, MxmHost, PlayerHostState, host_info,
-};
+use crate::host::{HostAudioProcessor, MxmHost, PlayerHostState};
 use crate::midi::port::{MidirSink, RunningWorker};
 use crate::midi::{OutPanic, OutgoingEvent};
 use crate::params::ParamSet;
@@ -63,6 +61,10 @@ pub const PLUGIN_OUTPUT_CAPACITY: usize = 4096;
 
 /// How many MIDI-out events may be queued for the worker.
 pub const MIDI_OUT_CAPACITY: usize = 4096;
+
+/// How many GUI → worker commands may be in flight, and therefore how many sequencer states may be;
+/// the retire queue beside it is as deep.
+pub const COMMAND_CAPACITY: usize = 64;
 
 /// Something the plugin emitted that the GUI needs to know about.
 #[derive(Copy, Clone, Debug, PartialEq)]
@@ -521,26 +523,8 @@ impl Engine {
         // SAFETY: loading a CLAP bundle runs its code. That is inherent to hosting; the browser
         // decides which bundles are offered, and fixtures are only ever loaded by path.
         let entry = unsafe { crate::entry::load(bundle) }.map_err(|e| e.to_string())?;
-        let factory = entry
-            .get_plugin_factory()
-            .ok_or_else(|| "the bundle exposes no plugin factory".to_owned())?;
-        let id = factory
-            .plugin_descriptors()
-            .find(|d| d.id().map(|id| id.to_bytes()) == Some(plugin_id.as_bytes()))
-            .and_then(|d| d.id())
-            .ok_or_else(|| format!("the bundle contains no plugin `{plugin_id}`"))?
-            .to_owned();
-
-        let shared = Arc::new(PlayerHostState::new());
-        let state_for_plugin = Arc::clone(&shared);
-        let instance = PluginInstance::<MxmHost>::new(
-            move |_| HostShared::new(state_for_plugin),
-            |s| HostMainThread::new(s),
-            &entry,
-            &id,
-            &host_info(),
-        )
-        .map_err(|e| e.to_string())?;
+        let (instance, shared) =
+            crate::offline::instantiate_with_state(&entry, plugin_id).map_err(|e| e.to_string())?;
         Ok((entry, instance, shared))
     }
 
@@ -840,9 +824,6 @@ impl Engine {
             .map_err(|e| e.to_string())?;
 
         let tail: Option<PluginTail> = loaded.instance.plugin_shared_handle().get_extension();
-
-        /// How many commands may be in flight, and therefore how many sequencer states may be.
-        const COMMAND_CAPACITY: usize = 64;
 
         // Every queue is allocated here, on the GUI thread, and never resized. Queue slots
         // are preallocated for the hard maximum, so connecting a port at runtime claims a free
@@ -1589,7 +1570,7 @@ impl Engine {
         let mut handle = loaded.instance.plugin_handle();
         ext.save(&mut handle, &mut bytes)
             .map_err(|e| e.to_string())?;
-        std::fs::write(path, &bytes).map_err(|e| e.to_string())
+        crate::settings::write_atomic(path, &bytes)
     }
 
     /// Loads plugin state, then **requeries every parameter**.
@@ -1599,6 +1580,11 @@ impl Engine {
     /// plugins.
     pub fn load_state(&mut self, path: &Path, params: &mut ParamSet) -> Result<(), String> {
         let bytes = std::fs::read(path).map_err(|e| e.to_string())?;
+        self.load_state_bytes(&bytes, params)
+    }
+
+    /// [`Engine::load_state`] from bytes already read: a project's state file.
+    pub fn load_state_bytes(&mut self, bytes: &[u8], params: &mut ParamSet) -> Result<(), String> {
         let loaded = self
             .loaded
             .as_mut()
@@ -1611,7 +1597,8 @@ impl Engine {
 
         {
             let mut handle = loaded.instance.plugin_handle();
-            ext.load(&mut handle, &mut bytes.as_slice())
+            let mut input = bytes;
+            ext.load(&mut handle, &mut input)
                 .map_err(|e| e.to_string())?;
         }
 
@@ -1631,6 +1618,31 @@ impl Engine {
 impl Default for Engine {
     fn default() -> Self {
         Self::new()
+    }
+}
+
+/// **An orderly end, so every plugin is destroyed and its library released while the process still
+/// runs.** Left to field order, the instance went before the stream that held its audio processor,
+/// and clack-host leaks an instance whose processor is still out (to keep it off the audio thread):
+/// no plugin was ever destroyed, nor its library unloaded, before the process exited. Windows then
+/// runs each library's shutdown after ending every other thread, and a plugin whose shutdown waits
+/// for a thread of its own (Pigments, 2026-10-21) hangs the exit for good, past even a kill.
+///
+/// So: the editors closed, audio stopped and every processor handed back, then the effects and the
+/// instrument dropped, each destroyed and its library released (a VST3 module's `ExitDll` called).
+/// A wedged engine has already leaked its plugins on purpose and is left alone.
+impl Drop for Engine {
+    fn drop(&mut self) {
+        if self.is_wedged() {
+            return;
+        }
+        self.close_all_editors();
+        if self.stop_now().is_err() {
+            return;
+        }
+        self.fx.clear();
+        self.fx_returns.clear();
+        self.loaded = None;
     }
 }
 
@@ -1668,7 +1680,10 @@ mod tests {
     fn an_effect_with_nothing_running_takes_its_editors_edits() {
         let bundle = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
             .join("../../target/fixtures/mxm-fixtures.clap");
-        assert!(bundle.exists(), "build the quarantined fixtures first");
+        if !bundle.exists() {
+            eprintln!("skipping: run `cargo xtask fixtures --release` to stage the fixtures");
+            return;
+        }
         let mut engine = Engine::new();
         engine.add_fx(&bundle, "dk.mxm.fixture.effect").unwrap();
         assert!(!engine.fx[0].instance.is_active());
@@ -1696,7 +1711,10 @@ mod tests {
     fn effect_restart_and_port_requests_stop_renegotiate_and_allow_restart() {
         let bundle = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
             .join("../../target/fixtures/mxm-fixtures.clap");
-        assert!(bundle.exists(), "build the quarantined fixtures first");
+        if !bundle.exists() {
+            eprintln!("skipping: run `cargo xtask fixtures --release` to stage the fixtures");
+            return;
+        }
         for ports in [false, true] {
             let backend = audio::FakeBackend::new();
             let mut engine = Engine::new();

@@ -42,7 +42,7 @@ Update the closest owning AGENTS.md when a change affects:
 - AGENTS.md creation, deletion, move, rename, or index contents
 
 Update parent docs when parent-level structure, ownership, workflow, or child index changes. Update
-child docs when parent changes alter local rules. Correct stale or contradictory text immediately, and move its history to `NOTES.md` rather than deleting it.
+child docs when parent changes alter local rules. Correct stale or contradictory text immediately, and move its history to `NOTES.md` rather than deleting it; a discarded idea or replaced design is deleted outright, not archived: git keeps it (the owner, 2026-10-08).
 Small edits that do not change behavior or contracts may leave docs unchanged, but the DOX pass
 still must happen.
 
@@ -78,7 +78,8 @@ Child DOX Index
 - Put broad rules in parent docs and concrete details in child docs
 - Prefer direct bullets with explicit names
 - Do not duplicate rules across many files unless each scope needs a local version
-- Keep AGENTS.md current: correct a stale note and move its history to `NOTES.md` instead of explaining it here
+- Keep AGENTS.md current: correct a stale note and move its history to `NOTES.md` instead of explaining it here;
+  a discarded idea is deleted, never kept as history
 - Trim obvious statements, repeated rules, misplaced detail, and warnings for risks that no longer
   exist
 
@@ -87,7 +88,8 @@ Child DOX Index
 1. Re-check changed paths against the DOX chain
 2. Update nearest owning docs and any affected parents or children
 3. Refresh every affected Child DOX Index
-4. Correct stale or contradictory text; move history to `NOTES.md`, never delete it
+4. Correct stale or contradictory text; move the reasoning still in force to `NOTES.md`, and delete a
+   discarded idea outright
 5. Run existing verification when relevant
 6. Report any docs intentionally left unchanged and why
 
@@ -98,6 +100,24 @@ Child DOX Index
 # Purpose
 
 **mxm-player** is MXM Player, the CLAP host that plays, sequences and tests the MXM instruments and effects.
+It hosts VST3 plugins too, as CLAP plugins: mxm-kit's `mxm-vst3-host` offers a `.vst3` module as an
+in-process CLAP entry (`apps/mxm-player/src/entry.rs`).
+
+**No new features** (the owner, 2026-10-07: "All player work now goes into the daw"). Playing,
+sequencing and hosting work belongs in newDAWn. This repository stays as the host the plugins'
+`host-tests` and the collection checks run in: fix what those need, nothing more. **One exception,
+VST3 hosting** (the owner, 2026-10-09: "We need VST3 support ourselves in the player and daw.
+Perhaps start by adding it in the player?"), which lives in the kit so newDAWn shares it, and the
+plugin menus that VST3's hundreds of plugins outgrew: columns, search and refusals in a submenu (the
+owner, 2026-10-09). **A second exception, tutti projects** (the owner, 2026-10-21: "Can you implement
+it for the player as well?"; "audio plugins, effects plugins, musical data"): the instrument, its
+effects and the sequence save and open as a project in the open format newDAWn's songs are in, so
+a sound made here opens there and back (`apps/mxm-player/src/project.rs`).
+
+**In version 1.0 of the MXM collection** (the owner, 2026-10-25: tutti "belongs in v. 101 along
+with player and tools", "i mean version 1.0 itself"): a standalone host in its own right, so it
+passes the release's checks on all three platforms. Fixing what they find is in scope; new
+features still aren't.
 
 It is one of the MXM products, each in its own repository under
 [github.com/mxm-audio](https://github.com/mxm-audio), built on the MIT-licensed
@@ -112,19 +132,19 @@ technique or paper it comes from.
 # Ownership
 
 Root owns `Cargo.toml`, `Cargo.lock`, `LICENSE`, `NOTICE.md`, `TRADEMARKS.md`, `README.md`,
-`CONTRIBUTING.md`, `.cargo/`, `.github/` and `xtask/`.
+`CONTRIBUTING.md`, `.cargo/`, `.github/`, `xtask/` and `packaging/`: `package.py` builds the
+player's release archive for the platform it runs on, which the MXM portal installs, into `dist/`
+(git-ignored); its signing settings are in its docstring.
 Each folder with an `AGENTS.md` owns its contents; the index is below.
 
-**Dependencies are pinned exactly and `Cargo.lock` is committed.** The kit comes from mxm-kit at
-`v0.4.0`, another product's crates from its repository at a tag, and nice-plug and
-egui-baseview from their MXM forks (`[patch.crates-io]`; nice-plug `0.4.2-mxm.1` since
-2026-10-06).
+**Dependencies follow each repository's `main`, and `Cargo.lock` pins the exact commit.** The kit comes from mxm-kit's
+`main`, another product's crates from its repository's `main`, and nice-plug and
+egui-baseview from their MXM forks (`[patch.crates-io]`, their `main` as well).
 
 ## Windows, Linux and macOS — all three, always
 
 **An absolute requirement.** Everything here runs on all three; a change that works on one and
-breaks another is a broken change. CI builds and tests on all three, on `v*` release tags or when
-started by hand (the owner, 2026-10-06); before a push, check on Windows and on Linux in WSL.
+breaks another is a broken change. CI builds and tests on all three, when started by hand (the owner, 2026-10-06); before a push, check on Windows; Linux and macOS are checked later, together.
 
 - **Anything platform-specific is `cfg`-gated with every arm implemented**, never one arm and a
   silent nothing elsewhere.
@@ -166,9 +186,9 @@ cargo xtask fetch                            # plugins from other repositories i
 cargo test
 ```
 
-CI runs the same on Windows, macOS and Linux, but only on `v*` release tags or when started by hand
-(the owner, 2026-10-06). Before a push, run them on Windows and the same on Linux in WSL; only CI
-reaches macOS.
+CI runs the same on Windows, macOS and Linux, only when started by hand
+(the owner, 2026-10-06). Before a push, run them on Windows; Linux and macOS are checked later,
+together.
 
 # Child DOX Index
 

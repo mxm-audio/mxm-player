@@ -282,6 +282,28 @@ plugin wedge after `WEDGE_TIMEOUT`.
 `service_commands` deliberately does **not** drain the input queues: `render` is what converts
 merged events, so draining without rendering would discard them silently.
 
+### Closing the player destroys every plugin before the process ends
+
+Found 2026-10-21, when the owner closed the player with Pigments loaded and it never ended: the
+window gone, the console still waiting, 2 GB held, and a forced kill not finishing either. The
+stack of its one remaining thread showed the process exit itself: Windows had ended every other
+thread and was running each library's shutdown, and Pigments' engine library (loaded by its VST3
+shell) ran a static destructor that waits for a thread of its own, which no longer existed.
+
+Pigments was not at fault for still being there. Released as the VST3 rules say (the factory
+released, `ExitDll`, the library freed) it unloads cleanly and the process ends. The player never
+released it: the engine's fields dropped in declaration order, the instance before the stream that
+held its audio processor, and clack-host's `PluginInstance` leaks an instance whose processor is
+still out, so that it never reaches the audio thread. No plugin was destroyed and no library freed
+at close; most plugins just don't wait in their shutdown, so it went unseen.
+
+`impl Drop for Engine` now ends in order: the editors closed, `stop_now` (every processor handed
+back and each instance deactivated), then the effects and the instrument dropped, each destroyed
+and its library released, a VST3 module's `ExitDll` called while its threads still run. A wedged
+engine has already leaked its plugins on purpose and is left alone. `tests/t15_exit.rs` holds it
+with mxm-mono-01: its library must be gone from the process once the app is dropped (it failed
+before the change). newDAWn's engine already stopped and deactivated in its own `Drop`.
+
 ### A wedged engine never reports a clean stop
 
 `enter_wedged` takes the stream, so any "nothing to stop" shortcut keyed on `stream.is_none()` will
@@ -360,6 +382,20 @@ from a test; the known-issues entry records how it was exercised by hand.
 `src/discovery.rs` caches on path, size and mtime — but a cache cannot quarantine something that
 crashes the process mid-scan. Before entering an uncached bundle the scanner writes a **sentinel**
 naming it and clears it on success. Preserve that ordering.
+
+**The cache is saved, and every scan reads through it** (the owner, 2026-10-09: "yes, cache the
+scan too"; and on watching the folders while running: it "should only happen on startup or manual
+rescan"). Scanning loads every bundle and instantiates each plugin twice; with VST3's hundreds of
+plugins a debug build's first window waited three minutes. `ScanCache` keeps each bundle's `Found`
+rows in `scan-cache.json` beside the settings (`PlayerConfig::scan_cache_path`); a start and a
+Rescan alike enter only new and changed bundles, and drop removed ones, so a plugin installed while
+the player runs arrives with a Rescan of seconds. A plugin whose answer changed without its files (a
+licence activated) is read again once the cache file is deleted. A folder bundle's fingerprint is
+its files' summed size and newest time, since rebuilding the module inside need not touch the
+folder. A scan keeps verdicts, not envelopes (`discovery::Verdict`): loading negotiates again, so
+yes, or no and why, is all a picker needs, and it saves as text. A cache written under other
+`SCAN_RULES` is not read: bump its revision when `envelope.rs` or `offline::describe` changes a
+verdict. A sandbox keeps no cache, so every test scans in full.
 
 ### Settings are written eagerly and replaced atomically
 
@@ -522,8 +558,17 @@ be used in the arrangement the player is meant for. The picker sits beside *Show
 plugin never requires expanding anything.
 
 **It prioritizes what can be loaded.** Loadable plugins lead the menu. Entries outside the v1
-envelope remain below a separator, disabled, with their refusal reason and location on hover; a
-refusal without a visible reason is a bug.
+envelope move into a submenu at the foot, named with their count, disabled, with their refusal
+reason and location on hover; a refusal without a visible reason is a bug. Listed under the choices,
+the hundred refused rows a machine with VST3 plugins brings buried the choices.
+
+**Columns before a scroll bar** (the owner, 2026-10-09: "make the menu have columns with the plugin.
+and if that isnt enough then add the scroll bar"). One column of hundreds of plugins ran off the
+screen with its end out of reach. `src/ui/plugin_menu.rs` lays both menus out, the instrument
+picker's and the rail's `+`: rows flow down a column and into the next, as few columns as the
+screen's height needs and as many as its width allows, the rows shared out evenly; only past that
+does it scroll. A search field heads it, focused as the menu opens, matching name, maker or id;
+`Enter` takes the first match. MXM's own plugins (`dk.mxm.` ids) come first, under their own heading.
 
 **A loadable entry's hover says what the plugin is** (the owner, 2026-09-27): its descriptor's own
 description, then its vendor — `Found::hover`, read from the CLAP descriptor at discovery
@@ -1678,6 +1723,49 @@ so the code stopped deciding it.
   patches' loudness, so it is a choice rather than a policy. A silent render is never scaled: that
   would be a division by zero turning digital black into full-scale noise.
 
+### A tutti project is the whole setup
+
+The owner asked for it on 2026-10-21 ("Can you implement it for the player as well?"; "audio
+plugins, effects plugins, musical data"), as the second program after newDAWn to read and write the
+open project format, so a sound made in the player opens in the DAW and back. What it decided:
+
+- **Beside the sequence file, not instead of it.** A `.seq.json` deliberately holds no patch: it is
+  the fixture every plugin's host tests compare instruments with. A project is the opposite, the
+  whole setup with its sound, so the two stay apart.
+- **Notes first, the player's own sequence beside them.** Every program plays notes; only the player
+  knows ties as ties, the shape of its bars and parameter locks, which have no plain form in notes.
+  The extension carries those exactly, and is used only while the notes are still the ones it
+  describes: notes another program changed win, read through the `.mid` grid rules, and the locks
+  saved with the old notes are left out, said so. One rule for notes, `smf::note_spans` and
+  `smf::from_notes`, shared with the MIDI file, so the two formats never disagree.
+- **Write back only what was read whole.** The track the player owns is updated in place by id, so a
+  newDAWn song keeps its other tracks and its own data when the player saves over it. When the
+  player couldn't read the project whole (a plugin not installed here, a device it doesn't host,
+  notes off the grid, more than one part or pattern, a tempo or meter that changes, another `ppq`),
+  saving over it would lose that, so the save is refused with the reason and a new name makes a new
+  project. A new project never takes a folder that exists.
+- **Read whole means written back the same.** A note that stays where it was keeps its own velocity,
+  release and another program's data on it, so velocities the sequencer plays at one level survive a
+  save; notes the grid would move, shorten or merge stop a save over the project; another program's
+  range is left as it was; and a pattern longer than `project::MAX_BARS` is refused before anything
+  is sized from it (the code review of 2026-10-21). A new project's folder name becomes the name
+  field, so `Line-2` saves over `Line-2`.
+- **What the format's crate does, the player doesn't.** The folder, the index, the README, the
+  commit and the dependency list are tutti's `Project::save`; the player gave tutti four things it
+  had to repeat (the dependency upkeep, constructors with the spec's defaults, track lookup, native
+  ids), which tutti now does for every writer (tutti's `NOTES.md`, 2026-10-21).
+
+Found on the way, in the MIDI reader the projects now share: an imported pattern was sized from
+ticks before they were scaled to the player's division, so a file at another division got ten times
+the bars, and a run tied to the very end gained an empty bar after it; and the tie gates were sized
+to the first sixteen steps, so a run tied past step sixteen read back untied. Each has its test.
+
+**2026-10-25: the document's `loop` is its `range`** (tutti's 3.6; the owner: "Perhaps we should
+change what is now called loop to call it the "range". Since it has multiple functions besides
+setting hte loop"): the span the user marks, which playback loops over when its `loop` is on and
+which exports and renders cover. The player writes a range over the song it makes, `loop` on, and
+leaves another program's as it was (`project::write_time`).
+
 ### MIDI is the interchange format; JSON is the fixture format
 
 They are not competing. `.mid` goes into a DAW — what a person asked for. `.seq.json` is readable,
@@ -2099,3 +2187,54 @@ checked nothing.
 
 Manual steps, recorded in the plan rather than pretended to be automated: the real CPAL backend, and
 playing it with a MIDI keyboard.
+
+## One instance path, one transport, one atomic write
+
+The architecture audit (the archive's `plans/plan-architecture-audit.md`) found the player's offline
+host loop written beside the live one rather than from it, and four copies of helpers that had begun
+to disagree.
+
+- **Export ignored tempo.** A tempo-synced LFO or delay exported at its free rate. The render and
+  every effect now run under a playing transport from the sequence's first beat at the export's tempo
+  (`RenderConfig::tempo`), built by `events::transport` exactly as the live worker builds its own
+  (`an_export_runs_a_tempo_synced_lfo_at_the_tempo_it_plays_at`). Only export passes a tempo: every
+  other offline render, golden renders included, still runs with no transport.
+- **Live playback read the transport one chunk ahead.** The worker built each chunk's transport after
+  advancing the sequencer; it now takes it before and hands that one event to the source and the
+  chain. The `dk.mxm.fixture.transport-probe` effect writes the position it is given into its audio,
+  so the live and offline paths are held to the same position.
+- **A quiet note-on became a note-off on export.** `midi::note_on` and `note_off` are the one place a
+  velocity becomes an event, live and offline alike.
+- **A plugin that cannot be created was reported as having no audio ports.** It is
+  `Refusal::NotInstantiable`, carrying the factory's reason
+  (`a_plugin_that_cannot_be_created_is_not_reported_as_having_no_audio_ports`). Instances were made
+  in five places with three wordings of that refusal; `offline::instantiate_with_state` is the one.
+  `offline::render_configuration` is the host proof for a source layout the production slot does not
+  select (an auxiliary input); only the mxm-para-07 and mxm-mono-pr1 host tests call it.
+- **Saved sequences and `.mid` files took a weaker copy of the atomic write** (no sync, no retry);
+  the CLAP state dumps took none. All go through `settings::write_atomic`: a sibling
+  `<name>.<ext>.tmp`, flushed and synced, then renamed over the old file with a brief retry on a
+  Windows sharing violation. Audio goes through `mxm_audio_file::write_atomic`. A `.mid` save joined a
+  raw name, so `../x` left the exports folder; `sequence::safe_stem` is the one sanitiser.
+- **`engine::audio::peak` reported the loudest finite sample**, so a NaN render passed every check
+  built on it. It is NaN for a render with any non-finite sample, and the harness measures through it.
+
+## Two hosting loops, and the rules they share
+
+The live worker (`engine/processor.rs`, `engine/fx.rs`) and the offline renderer (`offline.rs`) once
+mirrored about 350 lines, and two defects came from the mirror: export passed no transport, and the
+offline note-on had no velocity floor. Both were fixed by **sharing the rule**, not the loop: one
+transport (`events::transport`) and one note-on encoder (`midi::note_on`), called by both paths.
+
+The architecture audit's O8 (owner-approved 2026-10-13: *after A1/A2, decide whether the shared pieces
+suffice*) read what is still written twice, on 2026-10-14, and decided **they suffice**:
+
+| Piece | Live | Offline | Standing |
+|---|---|---|---|
+| Channel adaptation into a plugin's input | `FxStage::adapt_input` | `adapt_channels` | Agree on every layout the player admits; they differ only for an input wider than its source other than mono into stereo, and `envelope.rs` admits only mono or stereo effects |
+| The process call, status and tail | `processor.rs`, `fx.rs` | `render_inner`, `run_effect` | Different by design: a realtime loop with commands, live input, the sequencer, event overtaking and tails across chunks, against rendering a finished list to the end |
+| Events for an effect | `push_param_mod` | `push_effect_event` | Equivalent: parameter changes only |
+
+One loop serving both would carry the realtime state machine into every offline render, or the
+reverse, and the player takes no new features (its work goes into newDAWn, 2026-10-07). The plan is
+the workspace's `ops/plans/plan-player-hosting.md`.

@@ -6,7 +6,8 @@ Parent: [`../../AGENTS.md`](../../AGENTS.md)
 
 A CLAP **host** for testing and playing the MXM Synth Collection. It loads bundles at runtime, so it works
 for every future MXM plugin without rebuilding and tests the `.clap` we actually ship rather than a
-standalone wrapper around it.
+standalone wrapper around it. VST3 bundles load as CLAP plugins
+(mxm-kit's `mxm-vst3-host`), so every rule below holds for them unchanged.
 
 The reasoning, history and measurements behind each rule are in [NOTES.md](NOTES.md): read them first.
 
@@ -28,8 +29,18 @@ The reasoning, history and measurements behind each rule are in [NOTES.md](NOTES
 - **v1 scope is decided**: no audio input, no embedded plugin GUI (editors float in a window the plugin owns,
   `src/engine/editor.rs`), one source and one serial chain (source → effects → device; no bus, send or
   parallel path). Never add a disabled control implying otherwise. [NOTES.md § Scope](NOTES.md#scope-deliberately)
+- **A `.vst3` loads through `entry::load` as a CLAP entry** (`mxm_vst3_host::Vst3Entry`); discovery
+  adds the VST3 folders (`mxm_vst3_host::standard_folders`) and never looks inside a `.vst3` bundle,
+  whose module is another `.vst3`. Nothing past the loader knows a plugin is VST3.
+  `main` calls `mxm_vst3_host::serve_probe()` first: a VST3 module's classes are read in a copy of
+  the player, so a module that hangs or asks for a login never stalls a scan.
 - **`src/envelope.rs` is the v1 CLAP envelope**: anything outside it is refused with the reason shown, in
-  every picker; a refusal without a reason is a bug. [NOTES.md § Envelope](NOTES.md#the-compatibility-envelope-is-enforceable-and-refusals-carry-reasons)
+  every picker; a refusal without a reason is a bug, and so is a wrong one: a plugin that cannot be
+  created is `Refusal::NotInstantiable` with the factory's reason. **`offline::instantiate_with_state`
+  is the one place an instance is made** (engine, offline, discovery, `inspect`, the harness). [NOTES.md § Envelope](NOTES.md#the-compatibility-envelope-is-enforceable-and-refusals-carry-reasons) · [§ One instance path](NOTES.md#one-instance-path-one-transport-one-atomic-write)
+- **The live and offline paths share every rule both encode** (the transport, the note-on encoder): a new
+  one joins them the same way, and channel adaptation is shared before any effect wider than stereo is
+  admitted. Two loops, by design. [NOTES.md § Two hosting loops](NOTES.md#two-hosting-loops-and-the-rules-they-share)
 - **The chain** (`src/engine/fx.rs`): an effect has one main input and one main output. Add, remove and move
   stop the worker, edit the slots and restart, the source untouched; at most `MAX_FX`; effects activate
   after the source and deactivate before it on every path. **Off is uncalled**: input passes to the bit;
@@ -54,13 +65,21 @@ The reasoning, history and measurements behind each rule are in [NOTES.md](NOTES
 - **`PlayerApp::service` is the one servicing implementation**, window and headless; never a second copy.
   The session backend services commands whenever not rendering and never drains input queues there.
   [NOTES.md § Servicing](NOTES.md#servicing-is-one-implementation-called-from-two-places) · [§ Advancement](NOTES.md#audio-advancement-and-command-servicing-are-separate)
+- **The engine ends in order** (`impl Drop for Engine`): editors closed, audio stopped and every
+  processor handed back, then the effects and the instrument dropped, so each plugin is destroyed
+  and its library released while the process runs; clack-host leaks an instance whose processor
+  is still out. Held by `tests/t15_exit.rs`. [NOTES.md § Exit](NOTES.md#closing-the-player-destroys-every-plugin-before-the-process-ends)
 - **A wedged engine never reports a clean stop**: `Engine::stop_now` checks wedged on entry and after
   polling; a Stop that did not fit is retried, never `Ok`. [NOTES.md § Wedged](NOTES.md#a-wedged-engine-never-reports-a-clean-stop)
 - **A dead stream is neither wedged nor stopped**: errors go through `audio::describe`; `Engine::try_reconnect`
   runs each frame from `service` and never gives up; a reconnect republishes the CC mask and sequencer
   state; Play refuses while dead or wedged; a start failing after activation deactivates. [NOTES.md § Dead stream](NOTES.md#a-dead-stream-is-not-a-wedged-plugin)
 - **Discovery runs plugin code**: write the sentinel before entering an uncached bundle, clear it on success.
-  Settings are written eagerly, replaced atomically. **Fault isolation is partial**; say so plainly. [NOTES.md § Discovery](NOTES.md#discovery-executes-arbitrary-code) · [§ Settings](NOTES.md#settings-are-written-eagerly-and-replaced-atomically) · [§ Faults](NOTES.md#fault-isolation-is-partial-and-says-so)
+  A start and a Rescan read unchanged bundles from the saved `ScanCache` and enter only new and
+  changed ones; nothing scans in between (the owner, 2026-10-09). A sandbox keeps no cache. Bump
+  `SCAN_RULES` when `envelope.rs` or `offline::describe` changes a verdict. [NOTES.md § Discovery](NOTES.md#discovery-executes-arbitrary-code)
+  Settings are written eagerly, replaced atomically; so is every file the player keeps for somebody
+  (sequences, `.mid` files, both CLAP state dumps), all through `settings::write_atomic`. **Fault isolation is partial**; say so plainly. [NOTES.md § Discovery](NOTES.md#discovery-executes-arbitrary-code) · [§ Settings](NOTES.md#settings-are-written-eagerly-and-replaced-atomically) · [§ Faults](NOTES.md#fault-isolation-is-partial-and-says-so)
 
 ## Parameters, keyboards and MIDI input
 
@@ -79,7 +98,9 @@ The reasoning, history and measurements behind each rule are in [NOTES.md](NOTES
 ## The interface
 
 - **Status bar**: `load` always, other meters only when they have something to say, all in `dump`; the
-  plugin picker lives there. Sibling `ScrollArea`s need distinct `id_salt`s; the browser column scrolls as a
+  plugin picker lives there. **Both plugin menus are `src/ui/plugin_menu.rs`**: a search field,
+  columns before a scroll bar, MXM first, refusals in a submenu with their reasons (the owner,
+  2026-10-09). Sibling `ScrollArea`s need distinct `id_salt`s; the browser column scrolls as a
   whole. [NOTES.md § Status](NOTES.md#a-status-reading-appears-when-it-has-something-to-say) · [§ Picker](NOTES.md#the-plugin-picker-is-a-menu-of-what-can-be-loaded-and-it-lives-in-the-status-bar) · [§ ScrollAreas](NOTES.md#sibling-scrollareas-need-distinct-ids) · [§ Browser](NOTES.md#the-browser-column-fits-the-panel-it-is-given)
 - **Style comes from `mxm-ui`**, at startup and every frame; `src/ui/adapter.rs` is the only translation
   point, so never style outside it; every colour from `adapter::tokens_for`. Theme: `theme <light|dark|system>`,
@@ -125,9 +146,17 @@ The reasoning, history and measurements behind each rule are in [NOTES.md](NOTES
   acts only through `PlayerApp::perform`; `lock` takes the selected-step funnel; `dump` keeps what the
   window hides. [NOTES.md § CLI](NOTES.md#the-cli-everything-a-person-can-do-has-a-verb-and-that-is-a-contract)
 - **Export renders a second instance with the live state**, after pending edits settle, through every
-  effect that is on, with the locks on every step; a plugin without `state` is refused; `normalise <on|off>`;
+  effect that is on, with the locks on every step, under the session's tempo and a playing transport
+  (`RenderConfig::tempo`, `events::transport`, as live playback; both report a block at its first
+  sample, CLAP's definition, held by the transport-probe fixture); a plugin without `state` is refused; `normalise <on|off>`;
   a render is exactly the sequence. [NOTES.md § Export](NOTES.md#exporting-audio-renders-a-snapshot-and-says-what-it-cannot-promise) · [§ The file](NOTES.md#the-exported-file-is-exactly-the-sequence)
-- **`.mid` is interchange, `.seq.json` fixtures**: refuse with a reason, name what is lost; run
+- **A tutti project is the whole setup** (`src/project.rs`; the owner, 2026-10-21): instrument and
+  effects with their states, the sequence as notes, the exact sequence under `dk.mxm.player`. Save's
+  *Project* and `saveproject` write it beside the exports, Load and `openproject` open it, `dump`
+  names it; a save goes over it only when the player read it whole (`Place::refused`).
+  [NOTES.md § Projects](NOTES.md#a-tutti-project-is-the-whole-setup)
+- **`.mid` is interchange, `.seq.json` fixtures**: refuse with a reason, name what is lost; a save name cannot leave the exports folder
+  (`sequence::safe_stem`); run
   `tests/midi-conformance/verify.py` when the writer changes. Files are written by `mxm-audio-file`; the
   player decodes nothing. [NOTES.md § MIDI](NOTES.md#midi-is-the-interchange-format-json-is-the-fixture-format)
 - **Control mapping runs on the GUI thread**; the audio thread learns a `CcMask`; `RESERVED_CCS` are never
@@ -164,11 +193,12 @@ count**, since a filter matching nothing passes. [NOTES.md § Per change](NOTES.
 | `src/sequencer/random.rs` | `cargo test -p mxm-player --lib sequencer::random`. Add `--test t6_sequencer random` when `randomise` or its button changed |
 | `src/sequencer/` `pattern`, `clock`, `runtime`, `locks` | `--lib sequencer::<module>`, then `--test t6_sequencer` filtered by feature: `tie`, `slide`, `lock`, `loop`, `tempo`. Its rendered-audio tests are the sequencer's own timing and articulation proofs, not synth tests |
 | `src/sequencer/` `sequence`, `smf`, `export`, `wav` | `--lib sequencer::<module>`, then `--test t6_sequencer` filtered by `sequence`, `midi` or `export` |
+| `src/project.rs`, or the project save and open in `src/ui/` | `--lib project`, then `--test t14_projects` (it needs mxm-mono-01's bundle and the fixtures) and `--test t10_cli_conformance` when a verb changed |
 | The sequencer panel in `src/ui/` | `--test t6_sequencer`, filtered by the feature |
 | `src/cli.rs` | `--test t9_cli` and `--test t10_cli_conformance` |
 | `src/control_map/` or the collection standard/product maps | `--lib control_map` and `--test t5_control_map`. Its inventory sweep of every `bundler.toml` product map left at the split: each product's `cargo xtask bundle` now checks its map (mxm-kit's `control_maps::check`) |
 | The effect chain | `--test t11_fx_chain` and `--test t13_effect_locks`; for one effect, its own `cargo test -p <effect>-host-tests --test effect_chain`, run in that effect's repository |
-| `src/host/`, `src/engine/`, `envelope.rs`, `discovery.rs` | Layer 1 below: `p0_envelope`, `p1_engine`, `p2_playing`, `p3_testable`, `verification`, and mxm-mono-01's bit-exact hosting proof `cargo test -p mxm-mono-01-host-tests --test hosting`, run in the mxm-mono-01 repository |
+| `src/host/`, `src/engine/`, `envelope.rs`, `discovery.rs` | Layer 1 below: `p0_envelope`, `p1_engine`, `p2_playing`, `p3_testable`, `verification`, `t15_exit`, and mxm-mono-01's bit-exact hosting proof `cargo test -p mxm-mono-01-host-tests --test hosting`, run in the mxm-mono-01 repository |
 | Floating editor windows | `--test t7_editor`. `editor_resize` needs every product's bundle, so it is newdawn-workspace's [`collection-tests/editor_resize.rs`](https://github.com/mxm-audio/newdawn-workspace/blob/main/collection-tests/editor_resize.rs) |
 | One synth, its plugin or its DSP crate | That crate's own tests, then `cargo test -p <synth>-host-tests` (its `behaviour` and `golden_audio`) if the change is audible, both run in that synth's repository. Never the sequencer files |
 

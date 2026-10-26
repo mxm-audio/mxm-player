@@ -771,6 +771,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "0f0d9f10d8ea9b1b79863aefb41fb8eae144db8491557cc58f91e16c8be32e55"
 dependencies = [
  "clack-common",
+ "clack-plugin",
  "clap-sys",
  "libloading 0.8.9",
  "objc2-foundation 0.3.2",
@@ -828,6 +829,12 @@ checksum = "2ec7c5eb7a16992b1904d76c517d170ab353b0e0b3d5a0c81a8a0cd1037893cf"
 dependencies = [
  "bytemuck",
 ]
+
+[[package]]
+name = "com-scrape-types"
+version = "0.1.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "5ce183b975b8fc736a20919c4002717255fbd867df575c792aeefa9a56a73ad0"
 
 [[package]]
 name = "combine"
@@ -963,6 +970,15 @@ dependencies = [
  "web-sys",
  "windows",
  "windows-core",
+]
+
+[[package]]
+name = "cpufeatures"
+version = "0.2.17"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "59ed5838eebb26a2bb2e58f6d5b5316989ae9d08bab10e0e6d103e656d1b0280"
+dependencies = [
+ "libc",
 ]
 
 [[package]]
@@ -1502,6 +1518,7 @@ checksum = "843fba2746e448b37e26a819579957415c8cef339bf08564fe8b7ddbd959573c"
 dependencies = [
  "crc32fast",
  "miniz_oxide",
+ "zlib-rs",
 ]
 
 [[package]]
@@ -2279,8 +2296,8 @@ dependencies = [
 
 [[package]]
 name = "mxm-audio-file"
-version = "0.4.0"
-source = "git+https://github.com/mxm-audio/mxm-kit?tag=v0.4.0#06cbc3e373ccd4e5c7a7f992f7f6ffede2844324"
+version = "0.4.1"
+source = "git+https://github.com/mxm-audio/mxm-kit?branch=main#0acadcb18a2bf5370a1b56275254ae407a1fdea8"
 dependencies = [
  "aifc",
  "flacenc",
@@ -2289,25 +2306,33 @@ dependencies = [
 
 [[package]]
 name = "mxm-audio-file-decode"
-version = "0.4.0"
-source = "git+https://github.com/mxm-audio/mxm-kit?tag=v0.4.0#06cbc3e373ccd4e5c7a7f992f7f6ffede2844324"
+version = "0.4.1"
+source = "git+https://github.com/mxm-audio/mxm-kit?branch=main#0acadcb18a2bf5370a1b56275254ae407a1fdea8"
 dependencies = [
  "symphonia",
 ]
 
 [[package]]
 name = "mxm-control-map"
-version = "0.4.0"
-source = "git+https://github.com/mxm-audio/mxm-kit?tag=v0.4.0#06cbc3e373ccd4e5c7a7f992f7f6ffede2844324"
+version = "0.4.1"
+source = "git+https://github.com/mxm-audio/mxm-kit?branch=main#0acadcb18a2bf5370a1b56275254ae407a1fdea8"
 dependencies = [
  "serde",
  "serde_json",
 ]
 
 [[package]]
+name = "mxm-keys"
+version = "0.4.1"
+source = "git+https://github.com/mxm-audio/mxm-kit?branch=main#0acadcb18a2bf5370a1b56275254ae407a1fdea8"
+
+[[package]]
 name = "mxm-measure"
-version = "0.4.0"
-source = "git+https://github.com/mxm-audio/mxm-kit?tag=v0.4.0#06cbc3e373ccd4e5c7a7f992f7f6ffede2844324"
+version = "0.4.1"
+source = "git+https://github.com/mxm-audio/mxm-kit?branch=main#0acadcb18a2bf5370a1b56275254ae407a1fdea8"
+dependencies = [
+ "mxm-rng",
+]
 
 [[package]]
 name = "mxm-player"
@@ -2330,11 +2355,15 @@ dependencies = [
  "mxm-control-map",
  "mxm-measure",
  "mxm-player-harness",
+ "mxm-rng",
  "mxm-ui",
+ "mxm-vst3-host",
  "raw-window-handle",
  "rtrb",
  "serde",
  "serde_json",
+ "tutti",
+ "tutti-fs",
  "walkdir",
  "wmidi",
 ]
@@ -2355,23 +2384,55 @@ dependencies = [
 ]
 
 [[package]]
+name = "mxm-rng"
+version = "0.4.1"
+source = "git+https://github.com/mxm-audio/mxm-kit?branch=main#0acadcb18a2bf5370a1b56275254ae407a1fdea8"
+
+[[package]]
+name = "mxm-telemetry"
+version = "0.4.1"
+source = "git+https://github.com/mxm-audio/mxm-kit?branch=main#0acadcb18a2bf5370a1b56275254ae407a1fdea8"
+
+[[package]]
 name = "mxm-ui"
-version = "0.4.0"
-source = "git+https://github.com/mxm-audio/mxm-kit?tag=v0.4.0#06cbc3e373ccd4e5c7a7f992f7f6ffede2844324"
+version = "0.4.1"
+source = "git+https://github.com/mxm-audio/mxm-kit?branch=main#0acadcb18a2bf5370a1b56275254ae407a1fdea8"
 dependencies = [
  "dirs",
  "egui",
  "egui_taffy",
+ "mxm-keys",
+ "mxm-telemetry",
  "serde_json",
 ]
 
 [[package]]
+name = "mxm-vst3-host"
+version = "0.4.1"
+source = "git+https://github.com/mxm-audio/mxm-kit?branch=main#0acadcb18a2bf5370a1b56275254ae407a1fdea8"
+dependencies = [
+ "clack-extensions",
+ "clack-plugin",
+ "libc",
+ "libloading 0.8.9",
+ "objc2 0.6.4",
+ "objc2-app-kit 0.3.2",
+ "objc2-foundation 0.3.2",
+ "rtrb",
+ "vst3",
+ "windows-sys 0.61.2",
+ "x11rb",
+]
+
+[[package]]
 name = "mxm-xtask"
-version = "0.4.0"
-source = "git+https://github.com/mxm-audio/mxm-kit?tag=v0.4.0#06cbc3e373ccd4e5c7a7f992f7f6ffede2844324"
+version = "0.4.1"
+source = "git+https://github.com/mxm-audio/mxm-kit?branch=main#0acadcb18a2bf5370a1b56275254ae407a1fdea8"
 dependencies = [
  "anyhow",
+ "cargo_metadata",
  "mxm-control-map",
+ "mxm-vst3-host",
  "nice-plug-xtask",
 ]
 
@@ -2466,7 +2527,7 @@ dependencies = [
 [[package]]
 name = "nice-plug"
 version = "0.4.2"
-source = "git+https://github.com/mxm-audio/nice-plug?tag=0.4.2-mxm.1#92f8c6ac332355796bf85fe8104c086f26c0ae68"
+source = "git+https://github.com/mxm-audio/nice-plug?branch=main#7d6a1571555f56a7084ba248f2aef6a150c78c33"
 dependencies = [
  "anyhow",
  "anymap3",
@@ -2542,6 +2603,18 @@ dependencies = [
  "reflink-copy",
  "serde",
  "toml",
+]
+
+[[package]]
+name = "nix"
+version = "0.31.3"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "cf20d2fde8ff38632c426f1165ed7436270b44f199fc55284c38276f9db47c3d"
+dependencies = [
+ "bitflags 2.13.1",
+ "cfg-if",
+ "cfg_aliases",
+ "libc",
 ]
 
 [[package]]
@@ -3578,6 +3651,7 @@ version = "1.0.145"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "402a6f66d8c709116cf22f558eab210f5a50187f702eb4d7e5ef38d9a7f1c79c"
 dependencies = [
+ "indexmap",
  "itoa",
  "memchr",
  "ryu",
@@ -3603,6 +3677,17 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "6662b5879511e06e8999a8a235d848113e942c9124f211511b16466ee2995f26"
 dependencies = [
  "serde_core",
+]
+
+[[package]]
+name = "sha2"
+version = "0.10.9"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "a7507d819769d01a365ab707794a4084392c824f54a7a6a7862f8c3d0892b283"
+dependencies = [
+ "cfg-if",
+ "cpufeatures",
+ "digest",
 ]
 
 [[package]]
@@ -4233,6 +4318,35 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "e421abadd41a4225275504ea4d6566923418b7f05506fbc9c0fe86ba7396114b"
 
 [[package]]
+name = "tutti"
+version = "0.1.0"
+source = "git+https://github.com/mxm-audio/tutti?branch=main#e2b9772671dbaa72e3b2d3eb5b7dce60d728b243"
+dependencies = [
+ "serde",
+ "serde_json",
+ "sha2",
+]
+
+[[package]]
+name = "tutti-fs"
+version = "0.1.0"
+source = "git+https://github.com/mxm-audio/tutti?branch=main#e2b9772671dbaa72e3b2d3eb5b7dce60d728b243"
+dependencies = [
+ "sha2",
+ "tutti",
+ "tutti-zip",
+]
+
+[[package]]
+name = "tutti-zip"
+version = "0.1.0"
+source = "git+https://github.com/mxm-audio/tutti?branch=main#e2b9772671dbaa72e3b2d3eb5b7dce60d728b243"
+dependencies = [
+ "tutti",
+ "zip",
+]
+
+[[package]]
 name = "type-map"
 version = "0.5.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -4240,6 +4354,12 @@ checksum = "cb30dbbd9036155e74adad6812e9898d03ec374946234fbcebd5dfc7b9187b90"
 dependencies = [
  "rustc-hash 2.1.3",
 ]
+
+[[package]]
+name = "typed-path"
+version = "0.12.4"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "54ec2755506471f54baf5e4bb5499d8e510cc1caf271270e778a736bd2d7336c"
 
 [[package]]
 name = "typenum"
@@ -4325,6 +4445,15 @@ name = "version_check"
 version = "0.9.5"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "0b928f33d975fc6ad9f86c8f283853ad26bdd5b10b7f1542aa2fa15e2289105a"
+
+[[package]]
+name = "vst3"
+version = "0.3.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "e31e3fe7a6f028ded8c5a9984cf283319e6dc63572c9b71da1d4ee9d71d3b6bf"
+dependencies = [
+ "com-scrape-types",
+]
 
 [[package]]
 name = "walkdir"
@@ -5456,6 +5585,39 @@ dependencies = [
  "proc-macro2",
  "quote",
  "syn 2.0.119",
+]
+
+[[package]]
+name = "zip"
+version = "9.0.5"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "6e04976da629d3b04204ba8105b396a193af8ad2583b2c79bfb3ab8af580a11e"
+dependencies = [
+ "crc32fast",
+ "flate2",
+ "indexmap",
+ "memchr",
+ "nix",
+ "typed-path",
+ "zopfli",
+]
+
+[[package]]
+name = "zlib-rs"
+version = "0.6.8"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "b268e58e7c693d7c271f93ffc4ba3b380412554231c85bf61ca7af91042a4112"
+
+[[package]]
+name = "zopfli"
+version = "0.8.3"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "f05cd8797d63865425ff89b5c4a48804f35ba0ce8d125800027ad6017d2b5249"
+dependencies = [
+ "bumpalo",
+ "crc32fast",
+ "log",
+ "simd-adler32",
 ]
 
 [[package]]

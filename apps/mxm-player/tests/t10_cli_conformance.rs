@@ -482,6 +482,16 @@ fn covered(label: &str, dump: &PlayerState) -> bool {
     {
         return true;
     }
+    // A picker's refused plugins sit in a submenu named with their count; it opens a list that only
+    // reports (every row disabled, with its reason), and the dump's `found` carries each refusal
+    // and its words - so the count must be the dump's.
+    let refused = dump.found.iter().filter(|f| !f.supported).count();
+    let not_effects = dump.found.iter().filter(|f| !f.effect).count();
+    if label.starts_with(&format!("{refused} cannot be loaded"))
+        || label.starts_with(&format!("{not_effects} cannot be an effect"))
+    {
+        return true;
+    }
     // MIDI port checkboxes carry port names - environment, same argument as the EXEMPT class.
     if dump
         .midi
@@ -854,6 +864,14 @@ fn the_vocabulary_and_the_coverage_table_agree() {
         ("export", "t9::the_cli_exports_a_sound"),
         ("save", "t9 sequence tests"),
         ("savemid", "t9::savemid_writes_a_midi_file_that_reads_back"),
+        (
+            "saveproject",
+            "t14::a_setup_saved_as_a_project_opens_in_another_player_as_it_was",
+        ),
+        (
+            "openproject",
+            "t14::a_setup_saved_as_a_project_opens_in_another_player_as_it_was",
+        ),
         ("dumpstate", "asserted below"),
         ("loadstate", "asserted below"),
         (
