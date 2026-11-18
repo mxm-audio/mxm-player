@@ -65,11 +65,21 @@ use**. *"Generally when an effect or a synth is doing nothing it should not use 
 
 - **An effect is a plugin with exactly one audio input, judged by its ports.** `src/envelope.rs`
   has a second negotiation, `negotiate_effect`, beside the source's: one main input and one main
-  output, mono or stereo each, chosen through `audio-ports-config` first-compatible as the source's
-  is, and refused with the reason otherwise. Discovery classifies every plugin for **both** slots
+  output, mono or stereo each, chosen through `audio-ports-config`: the first compatible
+  configuration whose input is as wide as what reaches the effect (`negotiate_effect_for`), else the
+  first compatible one, and refused with the reason otherwise. Discovery classifies every plugin for **both** slots
   (`Found.support` and `Found.effect`), on two instances, because `audio-ports-config::select` is a
   choice made on an instance. A plugin advertising both shapes qualifies for both; each picker
   shows its refusals with their reasons, as the plugin picker always has.
+- **What reaches an effect decides its layout, chosen again at every start.** Every MXM effect lists
+  mono in, stereo out first and stereo in, stereo out after it, so first-compatible gave each one
+  mono in whatever fed it, and the adapter summed a stereo chain to mono at every effect; the
+  owner's drum loops came out mono (2026-11-18). The width is the chain's to know — the source's,
+  then each effect's output in turn — and an add, a move, a removal or a new source changes it, so
+  `Engine::negotiate_chain` walks the chain on every start, while every instance is deactivated as
+  `select` requires. The offline chain passes its signal's width and the harness walks it the same
+  way; the picker, which has no chain, still takes first-compatible. `t11_fx_chain` holds it on
+  `dk.mxm.fixture.effect-layouts`, structurally and by the audio.
 - **The chain is the engine's, and a topology change goes through stop-and-return.**
   `src/engine/fx.rs`: an `FxSlot` on the GUI thread (entry, instance, envelope, switch), an
   `FxStage` on the audio thread (its processor in a `ProcessorOwner`, its own buffers sized at
@@ -1583,6 +1593,31 @@ and coming to rest is when somebody stops to look at what they made.
 
 ## The CLI
 
+### What the platform check needs, and found
+
+newdawn-workspace's `collection-tests/platform-check` plays every plugin of the collection in this
+player on Linux, Windows and macOS, from the release archives, through `mxm-cli` (the owner,
+2026-11-18: "If you need to make changes to the player to be able to ffed it the sequences/midi
+files, then do that"). It needed two verbs, and its first runs found two faults:
+
+- **`preset <file>`, `fx preset <n> <file>`**: a factory preset loaded the way a DAW loads one, through
+  the plugin's CLAP `preset-load` and its own loader, so the test runs the plugin's code and not a copy
+  of the format in the host. The reference instrument the tests fetch (mxm-mono-01 v0.1.1) predates
+  `preset-load`, and `test-bundles.txt` takes tags only, so `t9` proves the refusal against it and
+  runs the load itself once the pin carries `preset-load`; the platform check loads one on every
+  plugin.
+- **`loadseq <file>`**: the same `.mid` files fed to every plugin, from wherever they were put.
+- **`MXM_PLAYER_SEARCH`**: the plugin folders the shipped player searches, and only those. `CLAP_PATH`
+  adds to the standard folders, so on the owner's Mac the check's player scanned every plugin
+  installed there (other makers' among them) and ran their code.
+- **No audio on a fresh Ubuntu 24.04.** cpal names ALSA's default device "Default Audio Device" and
+  lists no device by that name, so the name `devices` put first was the one name `resolve` couldn't
+  find, and the player opened no audio at all. The default is now matched by its name first.
+- **An instrument with nothing running never took its own edits.** A preset (or the plugin's own
+  editor) queues values and asks the host for a flush; with no stream there was no processor to take
+  it, so the values never reached the plugin and an export saved the patch from before. Effects had
+  had their main-thread flush since 2026-09-30; the instrument has the same now.
+
 ### The CLI: everything a person can do has a verb, and that is a contract
 
 **The CLI ships.** It is part of the product, not scaffolding behind a development flag: a person
@@ -1717,6 +1752,13 @@ so the code stopped deciding it.
   release from 200 to 250 ms, and the previous figures (0.100 s and 0.239 s) were the old patch's.
   The threshold itself did not need to change, because what justifies −90 is the *shape* of the
   curve rather than where it starts.
+- **Every reported latency is taken back out.** The source renders through `offline::render_aligned`
+  and each effect in `through_effects` runs its reported latency past the end on silence, and the
+  first that many frames are dropped, so frame zero is the sequence's first beat and the file is
+  still exactly the sequence. Without it oldify's 41.6 ms put every export behind its grid and cut
+  its last 41.6 ms (the owner's drum loops, 2026-11-18). Plain `offline::render` stays
+  uncompensated: every host test and golden render goes through it. `t11_fx_chain` holds it on
+  `dk.mxm.fixture.effect-latency`, whose output live is the plain effect's exactly that much later.
 - **32-bit float, live sample rate, the plugin's channel count.** Float is what makes normalising to
   exactly 0 dBFS safe — fixed point would risk inter-sample overshoot.
 - **Normalisation is a checkbox, on by default.** Right for making samples, wrong for comparing two

@@ -820,6 +820,15 @@ impl PlayerApp {
                     .load_state(&path, &mut self.params)
                     .map(|()| "state dump loaded".to_owned())
             }
+            // **A preset file, through the plugin's own loader** (CLAP `preset-load`), as a DAW's
+            // browser loads one: the player reads nothing of the file, and the values it sets come
+            // back as the plugin's own edits. The rest of the line is the path, spaces and all.
+            ("preset", words) if !words.is_empty() => {
+                let path = PathBuf::from(words.join(" "));
+                self.engine.load_preset(&path)?;
+                self.requery_params = true;
+                Ok(format!("loaded the preset {}", path.display()))
+            }
             // **The chain's acts.** `fx add` takes an id or a name the way `load` does, from what
             // the scan found effect-capable; the rest address an effect by its position in the
             // chain, one-based, as the strips are numbered. Dump/load are the generic developer
@@ -883,6 +892,16 @@ impl PlayerApp {
                     path.display()
                 ))
             }
+            ("fx", ["preset", n, words @ ..]) if !words.is_empty() => {
+                let index = self.cli_fx_index(n)?;
+                let path = PathBuf::from(words.join(" "));
+                self.engine.load_fx_preset(index, &path)?;
+                Ok(format!(
+                    "effect {} loaded the preset {}",
+                    index + 1,
+                    path.display()
+                ))
+            }
             ("fx", ["loadstate", n]) => {
                 let index = self.cli_fx_index(n)?;
                 let path = self
@@ -894,7 +913,7 @@ impl PlayerApp {
             }
             ("fx", _) => Err(
                 "fx takes `add <plugin>`, `remove <n>`, `move <from> <to>`, `on <n>`, `off <n>`, \
-                 `editor <n>`, `dumpstate <n>` or `loadstate <n>`"
+                 `editor <n>`, `preset <n> <file>`, `dumpstate <n>` or `loadstate <n>`"
                     .to_owned(),
             ),
             ("export", [name]) => self
@@ -982,10 +1001,26 @@ impl PlayerApp {
                     format!("bend {a}")
                 })
                 .ok_or_else(|| "bend takes -1.0..=1.0".to_owned()),
-            ("loadseq", [name]) => {
-                let path = self.sequence_dir().join(format!("{name}.seq.json"));
-                self.load_sequence(&path)
-                    .map(|()| format!("loaded {}", path.display()))
+            // A saved sequence by its name, or a file anywhere by its path: a `.mid` through the
+            // step grid, as Load reads one, or a `.seq.json` exactly. The rest of the line is the
+            // name or the path, spaces and all.
+            ("loadseq", words) if !words.is_empty() => {
+                let wanted = words.join(" ");
+                let given = Path::new(&wanted);
+                let path = if given.extension().is_some() || given.components().count() > 1 {
+                    given.to_path_buf()
+                } else {
+                    self.sequence_dir().join(format!("{wanted}.seq.json"))
+                };
+                if path
+                    .extension()
+                    .is_some_and(|e| e.eq_ignore_ascii_case("mid"))
+                {
+                    self.load_midi(&path)?;
+                } else {
+                    self.load_sequence(&path)?;
+                }
+                Ok(format!("loaded {}", path.display()))
             }
             // The two collapsible panels, separately addressable — they collapse independently.
             ("panel", [which, state]) => {
@@ -1039,11 +1074,13 @@ impl PlayerApp {
                  loop <bar|pattern|all> | dumpstate | loadstate | \
                  octave <n> | panel <settings|parameters> <open|closed> | \
                  theme <light|dark|system> | panic | rescan | \
-                 sustain <on|off> | normalise <on|off> | bend <amount> | loadseq <name> | \
+                 sustain <on|off> | normalise <on|off> | bend <amount> | loadseq <name|file> | \
                  cc <controller> <value> | export <name> | save <name> | savemid <name> | \
                  saveproject <name> | openproject <name|folder> | \
+                 preset <file> | \
                  fx add <plugin> | fx remove <n> | fx move <from> <to> | fx on <n> | \
-                 fx off <n> | fx editor <n> | fx dumpstate <n> | fx loadstate <n>"
+                 fx off <n> | fx editor <n> | fx preset <n> <file> | fx dumpstate <n> | \
+                 fx loadstate <n>"
                     .to_owned(),
             ),
         }
@@ -2046,10 +2083,7 @@ impl PlayerApp {
         let height = if collapsed {
             self.collapsed_height()
         } else {
-            self.settings
-                .window_size
-                .map(|(_, h)| h)
-                .unwrap_or(REFERENCE_SIZE[1])
+            expanded_height(self.settings.window_size.map(|(_, h)| h))
         };
 
         ctx.send_viewport_cmd(egui::ViewportCommand::MinInnerSize(egui::vec2(
@@ -2075,7 +2109,16 @@ impl PlayerApp {
         let Some(size) = size else {
             return;
         };
-        if !geometry_worth_remembering(self.settings.parameters_collapsed, maximized, fullscreen) {
+        let panels = (
+            self.settings.parameters_collapsed,
+            self.settings.settings_collapsed,
+        );
+        if !geometry_worth_remembering(
+            panels.0,
+            self.collapse_applied == Some(panels),
+            maximized,
+            fullscreen,
+        ) {
             return;
         }
         let current = (size.x, size.y);
@@ -2101,12 +2144,26 @@ impl PlayerApp {
 /// brought it back on the next start as a 1922-point-wide window with its borders on — the owner's
 /// report, 2026-09-04 — because the state is not restored, only the number. `None` from the
 /// backend counts as not maximised; a backend that cannot say is the normal case in the harness.
+///
+/// **Never before the window is `sized` for the panels as they now are.** A panel opened before
+/// `ui` runs (the CLI's `panel parameters open`, answered in `logic`) left the window at its
+/// collapsed height for that frame, which was then remembered as the expanded size: every later
+/// open asked for the collapsed height again, and the panel never showed until the window was
+/// dragged (the owner's report, 2026-11-10).
 pub(crate) fn geometry_worth_remembering(
     collapsed: bool,
+    sized: bool,
     maximized: Option<bool>,
     fullscreen: Option<bool>,
 ) -> bool {
-    !collapsed && maximized != Some(true) && fullscreen != Some(true)
+    !collapsed && sized && maximized != Some(true) && fullscreen != Some(true)
+}
+
+/// The height the window opens the parameter panel at: the one the user chose, never below the
+/// expanded window's minimum. A remembered height below it cannot have been chosen with the panel
+/// open, which forbids it, so it is a collapsed height kept by mistake; opening at it shows no panel.
+pub(crate) fn expanded_height(remembered: Option<f32>) -> f32 {
+    remembered.unwrap_or(REFERENCE_SIZE[1]).max(MIN_SIZE.1)
 }
 
 impl PlayerApp {
@@ -8146,26 +8203,49 @@ fn open_folder(path: &Path) {
 
 #[cfg(test)]
 mod geometry_tests {
-    use super::geometry_worth_remembering;
+    use super::{MIN_SIZE, REFERENCE_SIZE, expanded_height, geometry_worth_remembering};
 
     /// A maximised or fullscreen window is a state, not a size: remembering its width brought the
     /// player back screen-wide with its borders on (the owner's report, 2026-09-04).
     #[test]
     fn a_maximised_or_fullscreen_or_collapsed_window_is_not_remembered() {
         assert!(
-            geometry_worth_remembering(false, None, None),
+            geometry_worth_remembering(false, true, None, None),
             "the ordinary case"
         );
-        assert!(geometry_worth_remembering(false, Some(false), Some(false)));
+        assert!(geometry_worth_remembering(
+            false,
+            true,
+            Some(false),
+            Some(false)
+        ));
         assert!(
-            !geometry_worth_remembering(false, Some(true), None),
+            !geometry_worth_remembering(false, true, Some(true), None),
             "maximised"
         );
         assert!(
-            !geometry_worth_remembering(false, None, Some(true)),
+            !geometry_worth_remembering(false, true, None, Some(true)),
             "fullscreen"
         );
-        assert!(!geometry_worth_remembering(true, None, None), "collapsed");
+        assert!(
+            !geometry_worth_remembering(true, true, None, None),
+            "collapsed"
+        );
+    }
+
+    /// A panel opened before the window was sized for it: the collapsed height is not the
+    /// expanded size (the owner's report, 2026-11-10).
+    #[test]
+    fn a_window_not_yet_sized_for_its_panels_is_not_remembered() {
+        assert!(!geometry_worth_remembering(false, false, None, None));
+    }
+
+    /// A collapsed height remembered by mistake still opens the panel with room for it.
+    #[test]
+    fn the_panel_opens_at_least_at_the_expanded_minimum() {
+        assert_eq!(expanded_height(Some(321.0)), MIN_SIZE.1);
+        assert_eq!(expanded_height(Some(1302.0)), 1302.0);
+        assert_eq!(expanded_height(None), REFERENCE_SIZE[1]);
     }
 }
 

@@ -41,12 +41,13 @@ The reasoning, history and measurements behind each rule are in [NOTES.md](NOTES
 - **The live and offline paths share every rule both encode** (the transport, the note-on encoder): a new
   one joins them the same way, and channel adaptation is shared before any effect wider than stereo is
   admitted. Two loops, by design. [NOTES.md § Two hosting loops](NOTES.md#two-hosting-loops-and-the-rules-they-share)
-- **The chain** (`src/engine/fx.rs`): an effect has one main input and one main output. Add, remove and move
-  stop the worker, edit the slots and restart, the source untouched; at most `MAX_FX`; effects activate
+- **The chain** (`src/engine/fx.rs`): an effect has one main input and one main output, **its layout chosen
+  for the width that reaches it at every start** (`Engine::negotiate_chain`; offline and in the harness
+  alike). Add, remove and move stop the worker, edit the slots and restart, the source untouched; at most `MAX_FX`; effects activate
   after the source and deactivate before it on every path. **Off is uncalled**: input passes to the bit;
   back on is CLAP `reset` first; edits still arrive through `params.flush` (`FxStage::flush_params`, or
   `FxSlot::flush_params_while_inactive` with no stream). A tail countdown restarts on every chunk carrying
-  input; an erroring stage bypasses itself for good. Verbs `fx add|remove|move|on|off|editor`, one-based;
+  input; an erroring stage bypasses itself for good. Verbs `fx add|remove|move|on|off|editor|preset`, one-based;
   `fx_chain` is restored before any source loads. [NOTES.md § Effect chain](NOTES.md#the-effect-chain-serial-reorderable-and-off-means-uncalled)
 - **Effect locks keep identity**: `LockKey` is plugin + parameter; `FxId` is never reused; removal deletes
   an effect's locks before publishing; a missing live effect is a save error, never Source. Authoring goes
@@ -61,7 +62,9 @@ The reasoning, history and measurements behind each rule are in [NOTES.md](NOTES
   grows; `MergedInput::sort_by_arrival` stays `sort_unstable_by_key` with a `sequence` tie-break, never a
   stable sort; allocation tests include a dense buffer. [NOTES.md § Allocation](NOTES.md#the-audio-callback-allocates-nothing)
 - **`Clock` is a closed enum**, every read wait-free. A test never runs `PlayerConfig::production()`: use
-  `PlayerConfig::sandboxed`, with explicit search paths. [NOTES.md § Clock](NOTES.md#one-clock-and-it-is-read-on-the-audio-thread) · [§ Config](NOTES.md#the-app-is-configured-never-hard-wired)
+  `PlayerConfig::sandboxed`, with explicit search paths. The shipped player searches only the folders
+  `MXM_PLAYER_SEARCH` names when it is set (`config::SEARCH_ENV`), for a run testing one set of plugins
+  on a machine with others installed. [NOTES.md § Clock](NOTES.md#one-clock-and-it-is-read-on-the-audio-thread) · [§ Config](NOTES.md#the-app-is-configured-never-hard-wired)
 - **`PlayerApp::service` is the one servicing implementation**, window and headless; never a second copy.
   The session backend services commands whenever not rendering and never drains input queues there.
   [NOTES.md § Servicing](NOTES.md#servicing-is-one-implementation-called-from-two-places) · [§ Advancement](NOTES.md#audio-advancement-and-command-servicing-are-separate)
@@ -73,7 +76,10 @@ The reasoning, history and measurements behind each rule are in [NOTES.md](NOTES
   polling; a Stop that did not fit is retried, never `Ok`. [NOTES.md § Wedged](NOTES.md#a-wedged-engine-never-reports-a-clean-stop)
 - **A dead stream is neither wedged nor stopped**: errors go through `audio::describe`; `Engine::try_reconnect`
   runs each frame from `service` and never gives up; a reconnect republishes the CC mask and sequencer
-  state; Play refuses while dead or wedged; a start failing after activation deactivates. [NOTES.md § Dead stream](NOTES.md#a-dead-stream-is-not-a-wedged-plugin)
+  state; Play refuses while dead or wedged; a start failing after activation deactivates. With no stream
+  the instrument takes its own edits as an effect does, `params.flush` on the main thread
+  (`Engine::flush_source_params_while_inactive`). A device is found by its name, the default's first
+  (`CpalBackend::resolve`): ALSA's default isn't in ALSA's own list. [NOTES.md § Dead stream](NOTES.md#a-dead-stream-is-not-a-wedged-plugin) · [§ Platform check](NOTES.md#what-the-platform-check-needs-and-found)
 - **Discovery runs plugin code**: write the sentinel before entering an uncached bundle, clear it on success.
   A start and a Rescan read unchanged bundles from the saved `ScanCache` and enter only new and
   changed ones; nothing scans in between (the owner, 2026-10-09). A sandbox keeps no cache. Bump
@@ -110,7 +116,8 @@ The reasoning, history and measurements behind each rule are in [NOTES.md](NOTES
 - **A tie joins step buttons**; `step_description` names tie and slide. AccessKit labels are interface:
   renaming one is a test-visible change. [NOTES.md § Step buttons](NOTES.md#a-tie-joins-the-buttons-the-bar-says-the-step-holds-notes) · [§ AccessKit](NOTES.md#accesskit-labels-are-interface)
 - **Collapsing**: only the parameter and settings panels; the layout changes only when the user changes it;
-  remember the expanded, non-maximised size only. [NOTES.md § Collapsing](NOTES.md#collapsing-and-the-one-rule-about-movement)
+  remember the expanded, non-maximised size only, once the window is sized for the panels; open the
+  parameter panel no lower than the expanded minimum (`expanded_height`). [NOTES.md § Collapsing](NOTES.md#collapsing-and-the-one-rule-about-movement)
 
 ## The sequencer
 
@@ -149,12 +156,18 @@ The reasoning, history and measurements behind each rule are in [NOTES.md](NOTES
   effect that is on, with the locks on every step, under the session's tempo and a playing transport
   (`RenderConfig::tempo`, `events::transport`, as live playback; both report a block at its first
   sample, CLAP's definition, held by the transport-probe fixture); a plugin without `state` is refused; `normalise <on|off>`;
-  a render is exactly the sequence. [NOTES.md § Export](NOTES.md#exporting-audio-renders-a-snapshot-and-says-what-it-cannot-promise) · [§ The file](NOTES.md#the-exported-file-is-exactly-the-sequence)
+  a render is exactly the sequence, **every reported latency taken back out** (`offline::render_aligned`,
+  `through_effects`; plain `render` stays as host tests pin it). [NOTES.md § Export](NOTES.md#exporting-audio-renders-a-snapshot-and-says-what-it-cannot-promise) · [§ The file](NOTES.md#the-exported-file-is-exactly-the-sequence)
 - **A tutti project is the whole setup** (`src/project.rs`; the owner, 2026-10-21): instrument and
   effects with their states, the sequence as notes, the exact sequence under `dk.mxm.player`. Save's
   *Project* and `saveproject` write it beside the exports, Load and `openproject` open it, `dump`
   names it; a save goes over it only when the player read it whole (`Place::refused`).
   [NOTES.md § Projects](NOTES.md#a-tutti-project-is-the-whole-setup)
+- **A preset file loads through the plugin's own loader** (`preset <file>`, `fx preset <n> <file>`: CLAP
+  `preset-load`, as a DAW's browser loads one); the player reads nothing of it, and a refusal carries the
+  plugin's reason (`HostPresetLoadImpl::on_error`). `loadseq` takes a saved sequence's name or any
+  `.mid` or `.seq.json` by its path. Both are what newdawn-workspace's platform check drives.
+  [NOTES.md § Platform check](NOTES.md#what-the-platform-check-needs-and-found)
 - **`.mid` is interchange, `.seq.json` fixtures**: refuse with a reason, name what is lost; a save name cannot leave the exports folder
   (`sequence::safe_stem`); run
   `tests/midi-conformance/verify.py` when the writer changes. Files are written by `mxm-audio-file`; the

@@ -692,9 +692,7 @@ fn player_with_cli(name: &str) -> Option<(mxm_player::ui::PlayerApp, PathBuf)> {
 /// Where the staged fixture bundle lives, or `None` when `cargo xtask fixtures --release` has
 /// not been run — the rail's rows are skipped then, with a line saying so.
 fn fixtures_dir() -> Option<PathBuf> {
-    let dir = app_harness::workspace_root()
-        .join("target")
-        .join("fixtures");
+    let dir = mxm_player_harness::build_dir().join("fixtures");
     dir.join("mxm-fixtures.clap").exists().then_some(dir)
 }
 
@@ -890,6 +888,10 @@ fn the_vocabulary_and_the_coverage_table_agree() {
         ("normalise", "covered as the Normalise row"),
         ("bend", "covered as the Bend row"),
         ("loadseq", "covered as the Load row"),
+        (
+            "preset",
+            "t9::a_preset_file_loads_through_the_plugins_own_loader",
+        ),
         ("savemid", "covered as the Name row"),
     ];
     let missing: Vec<&String> = vocab
@@ -934,6 +936,8 @@ fn every_guard_answers_with_a_usable_error() {
         ("fx remove 9", "the chain is empty"),
         ("fx add nothing-here", "no effect matches"),
         ("fx sideways", "fx takes"),
+        ("fx preset 9 nothing.json", "the chain is empty"),
+        ("preset", "commands:"),
     ] {
         let answer = command(&mut app, &settings, cmd);
         assert!(

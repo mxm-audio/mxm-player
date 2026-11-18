@@ -103,7 +103,10 @@ def sign_windows(files: list) -> None:
     dlib = os.environ.get("ARTIFACT_SIGNING_DLIB")
     metadata = os.environ.get("ARTIFACT_SIGNING_METADATA")
     if not (dlib and metadata):
-        print("Not signing: ARTIFACT_SIGNING_DLIB and ARTIFACT_SIGNING_METADATA aren't both set.")
+        # Cross-compiled on another system it isn't signed, and nothing is said of it (the owner,
+        # 2026-11-17: "On linux signing it should just say nothing").
+        if platform.system() == "Windows":
+            print("Not signing: ARTIFACT_SIGNING_DLIB and ARTIFACT_SIGNING_METADATA aren't both set.")
         return
     kits = Path(os.environ.get("ProgramFiles(x86)", r"C:\Program Files (x86)")) / "Windows Kits"
     # The newest Windows SDK first.
@@ -116,8 +119,9 @@ def sign_windows(files: list) -> None:
     ])
 
 
-def windows(out: Path, skip_build: bool) -> None:
-    built = build(skip_build)
+def windows(out: Path, skip_build: bool, target: str | None = None) -> None:
+    """Windows' archive; `target` cross-compiles it from another system (`--windows`)."""
+    built = build(skip_build, target)
     name = stem("windows-x64")
     staging = fresh(out / name)
     executables = [shutil.copy2(built / f"{program}.exe", staging) for program in PROGRAMS]
@@ -250,11 +254,16 @@ def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--out", type=Path, default=ROOT / "dist", help="where the archive goes")
     parser.add_argument("--skip-build", action="store_true", help="package what's already built")
+    parser.add_argument("--windows", action="store_true",
+                        help="Windows' archive from another system, cross-compiled: the environment "
+                             "for x86_64-pc-windows-msvc must be set (`ws.py release --windows` sets it)")
     args = parser.parse_args()
     out = args.out.resolve()
     out.mkdir(parents=True, exist_ok=True)
     system = platform.system()
-    if system == "Windows":
+    if args.windows and system != "Windows":
+        windows(out, args.skip_build, "x86_64-pc-windows-msvc")
+    elif system == "Windows":
         windows(out, args.skip_build)
     elif system == "Darwin":
         macos(out, args.skip_build)
