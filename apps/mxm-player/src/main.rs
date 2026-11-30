@@ -63,10 +63,17 @@ fn main() -> eframe::Result<()> {
         ..Default::default()
     };
 
-    let result = eframe::run_native(
+    // eframe's handler on the player's own event loop, with a watch after every turn: a redraw
+    // the compositor withholds from a hidden window would otherwise leave eframe polling for it
+    // at a full core (`redraw_watch`). Run on demand, as `run_native` runs it.
+    let mut event_loop =
+        winit::event_loop::EventLoop::<eframe::UserEvent>::with_user_event().build()?;
+    let created = std::cell::Cell::new(false);
+    let app = eframe::create_native(
         "MXM Player",
         options,
         Box::new(|cc| {
+            created.set(true);
             // Which adapter was actually chosen, once, at startup. Without this there is no way to
             // tell D3D12 from GL by looking — and telling them apart is the entire point of
             // `BACKENDS`, so the restriction needs something that reports whether it took.
@@ -79,7 +86,22 @@ fn main() -> eframe::Result<()> {
             }
             Ok(Box::new(PlayerApp::new(cc)))
         }),
+        &event_loop,
     );
+    let mut guarded = mxm_player::redraw_watch::Guarded::new(app);
+    let result: eframe::Result<()> = {
+        use winit::platform::run_on_demand::EventLoopExtRunOnDemand as _;
+        event_loop
+            .run_app_on_demand(&mut guarded)
+            .map_err(Into::into)
+    };
+    // eframe keeps its own start-up error and ends the loop: no player made is the sign of it.
+    let result = match result {
+        Ok(()) if !created.get() => Err(eframe::Error::AppCreation(
+            "the window or its graphics adapter could not be set up".into(),
+        )),
+        other => other,
+    };
 
     // A machine with no D3D12, Vulkan or Metal adapter cannot run the player, where the old OpenGL
     // backend would have limped along on a software implementation. That is an accepted cost of not

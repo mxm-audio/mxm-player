@@ -182,6 +182,12 @@ The reasoning, history and measurements behind each rule are in [NOTES.md](NOTES
   adapter logged as `Gl` breaks this. [NOTES.md § wgpu](NOTES.md#the-player-renders-through-wgpu-and-that-is-not-a-preference)
 - **A frame is always requested; only the interval changes** (`EDITOR_SERVICE_INTERVAL` while an editor is
   visible). Never lower `MXM_SERVICE_MS` for resize traffic. [NOTES.md § Unfocused](NOTES.md#servicing-continues-while-unfocused-and-that-is-what-the-renderer-swap-bought) · [§ Resize](NOTES.md#floating-resize-stays-inside-the-plugins-window)
+- **A withheld redraw never spins the loop** (`src/redraw_watch.rs`; the owner, 2026-11-30): `main` runs
+  eframe's handler on its own event loop (`eframe::create_native`, run on demand as `run_native` ran
+  it) inside `redraw_watch::Guarded`, which turns eframe's poll for a redraw the compositor withholds
+  (Wayland, a hidden window) into a wait of `HIDDEN_WAKE`. A redraw that comes within
+  `WITHHELD_AFTER` is never touched. No player made by the loop's end is `main`'s start-up error.
+  [NOTES.md § Hidden](NOTES.md#a-hidden-window-never-spins-the-event-loop)
 - **Editors**: one `destroy` per `create`, only in `close_editor`; every `clap.gui` call on the main thread;
   ownership never gates an editor; as many editors as plugins. [NOTES.md § Plugin GUIs](NOTES.md#plugin-guis-floating-and-three-invariants)
 

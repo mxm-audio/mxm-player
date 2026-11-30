@@ -1965,6 +1965,40 @@ itself and passes either way.
 Idle is `IDLE_SERVICE_INTERVAL`, 100 ms. Ten turns a second is imperceptible for entering a note,
 and the editor's floor does not apply when no editor is shown.
 
+
+### A hidden window never spins the event loop
+
+**The owner, 2026-11-30**: the player's main thread at a full core while its window sat on a Hyprland
+workspace nobody was looking at — *"that must be a bug. The player dont usually use any relevant
+CPU"*.
+
+**What spun, measured with the player empty** (eframe 0.36.1, winit 0.30.13, Vulkan on NVIDIA): hidden,
+the main thread at 99 % of a core with two voluntary context switches in three seconds and **not one
+egui pass**; shown on a headless output, 3 % and the frames it asks for. Every wgpu present mode
+(Fifo, Mailbox, Immediate, AutoNoVsync) spun alike, and no surface error was ever reported: not the
+swap chain, the loop.
+
+**Why**: when a frame is due, eframe calls `request_redraw` and sets `ControlFlow::Poll` until the
+redraw arrives (`check_redraw_requests`). On Wayland winit delivers a redraw only on the compositor's
+frame callback, and a compositor sends none to a surface it is not showing; winit 0.30 reports no
+occlusion on Wayland, so eframe's own throttle for invisible and minimised windows
+(`INVISIBLE_WINDOW_REPAINT_INTERVAL`, egui issue 7776) never applies. The loop polls, forever, with
+nothing to draw.
+
+**The fix is the player's, not a fork**: `eframe::create_native` hands over eframe's application
+handler, and `redraw_watch::Guarded` runs it on the player's own loop, reading the control flow after
+every turn. Polling past `WITHHELD_AFTER` with no `RedrawRequested` marks the redraw withheld; from then
+until one arrives the loop waits `HIDDEN_WAKE` between turns. Shown again, the frame callback is a
+compositor event and wakes the loop at once. After it: hidden 0 % (about ten turns a second), shown
+2 %, and the window draws on its return. A prompt redraw (a shown window; Windows and macOS, which
+deliver one at once and report occlusion themselves) never meets the guard.
+
+**What it does not change**: a hidden window still draws nothing, so `service()`, which runs inside a
+frame, waits for it as it did before the fix (no pass at all then either); the audio thread plays on.
+
+**`run_native` returned eframe's start-up error; `create_native` keeps it**, ends the loop and returns
+nothing. No `PlayerApp` made by then is the sign, and `main` prints the "could not start" message as
+before, with a general reason in place of eframe's own text.
 ### Floating resize stays inside the plugin's window
 
 `host.gui.request_resize` is for a parent's client area; the player's floating editors have none.

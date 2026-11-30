@@ -38,6 +38,7 @@ pub mod offline;
 pub mod ownership;
 pub mod params;
 pub mod project;
+pub mod redraw_watch;
 pub mod sequencer;
 pub mod session;
 pub mod settings;
