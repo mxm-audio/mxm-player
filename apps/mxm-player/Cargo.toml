@@ -50,6 +50,9 @@ eframe = { version = "=0.36.1", default-features = false, features = [
     "wayland",
 ] }
 egui   = "=0.36.1"
+# winit itself, the one eframe runs on (no feature of its own: eframe's are unified in), for the
+# player's own event loop with `redraw_watch::Guarded` around eframe's handler.
+winit  = { version = "=0.30.13", default-features = false }
 
 # The collection's interface foundation. Landed at M4a; the player's interim unstyled widgets
 # are gone and `src/ui/adapter.rs` now only translates between CLAP snapshots and its controls.
