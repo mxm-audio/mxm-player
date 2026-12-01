@@ -2007,7 +2007,8 @@ it a redraw every `UNSEEN_EVERY` (half of `HIDDEN_WAKE`), and the compositor's o
 window is shown again, takes the occlusion back before it paints. Measured on the Linux VM, the
 editor maximised over the player: every `dump` answered in 0.07 s for half a minute, `bars` and
 `loadseq` were taken, and shown again the player drew them. A prompt redraw never meets the guard,
-so Windows, macOS and a shown window are as before.
+so Windows, macOS and a shown window are as before. Out to the beta testers in MXM Player 0.1.1
+(2026-12-01).
 
 **`run_native` returned eframe's start-up error; `create_native` keeps it**, ends the loop and returns
 nothing. No `PlayerApp` made by then is the sign, and `main` prints the "could not start" message as
