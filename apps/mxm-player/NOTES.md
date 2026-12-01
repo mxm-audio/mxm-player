@@ -1993,8 +1993,21 @@ compositor event and wakes the loop at once. After it: hidden 0 % (about ten tur
 2 %, and the window draws on its return. A prompt redraw (a shown window; Windows and macOS, which
 deliver one at once and report occlusion themselves) never meets the guard.
 
-**What it does not change**: a hidden window still draws nothing, so `service()`, which runs inside a
-frame, waits for it as it did before the fix (no pass at all then either); the audio thread plays on.
+**A hidden window still runs its logic** (2026-12-01). `logic`, and `service()` in it, ran only
+inside a frame, so a window the compositor stopped drawing stopped working too: the CLI, the
+engine's polling, the plugin editors' requests, MIDI presses, the sequencer's publishing. GNOME
+maximises a plugin's editor bigger than its screen over the player, and from then `mxm-cli` had no
+answer for minutes: newdawn-workspace's platform check, MXM Thanks EG on its Linux VM, the editor
+maximised; minimised again, the player answered at once, and its main thread sat at 9 % in the
+guard's wait meanwhile, the editor's software rendering taking the rest. eframe already has a path
+for an occluded window: its turn runs `App::logic` alone, with no egui pass and nothing painted or
+presented (`update_logic_only`), but it learns of the occlusion only from winit, which cannot report
+it on Wayland. So once a redraw is withheld, `Guarded` tells eframe the window is occluded and hands
+it a redraw every `UNSEEN_EVERY` (half of `HIDDEN_WAKE`), and the compositor's own redraw, when the
+window is shown again, takes the occlusion back before it paints. Measured on the Linux VM, the
+editor maximised over the player: every `dump` answered in 0.07 s for half a minute, `bars` and
+`loadseq` were taken, and shown again the player drew them. A prompt redraw never meets the guard,
+so Windows, macOS and a shown window are as before.
 
 **`run_native` returned eframe's start-up error; `create_native` keeps it**, ends the loop and returns
 nothing. No `PlayerApp` made by then is the sign, and `main` prints the "could not start" message as

@@ -186,8 +186,11 @@ The reasoning, history and measurements behind each rule are in [NOTES.md](NOTES
   eframe's handler on its own event loop (`eframe::create_native`, run on demand as `run_native` ran
   it) inside `redraw_watch::Guarded`, which turns eframe's poll for a redraw the compositor withholds
   (Wayland, a hidden window) into a wait of `HIDDEN_WAKE`. A redraw that comes within
-  `WITHHELD_AFTER` is never touched. No player made by the loop's end is `main`'s start-up error.
-  [NOTES.md § Hidden](NOTES.md#a-hidden-window-never-spins-the-event-loop)
+  `WITHHELD_AFTER` is never touched. **A hidden window still runs `logic`** (2026-12-01): while a
+  redraw is withheld, `Guarded` tells eframe the window is occluded and hands it a redraw every
+  `UNSEEN_EVERY`, which eframe answers with `App::logic` alone, painting nothing; the compositor's
+  own redraw takes the occlusion back first. No player made by the loop's end is `main`'s start-up
+  error. [NOTES.md § Hidden](NOTES.md#a-hidden-window-never-spins-the-event-loop)
 - **Editors**: one `destroy` per `create`, only in `close_editor`; every `clap.gui` call on the main thread;
   ownership never gates an editor; as many editors as plugins. [NOTES.md § Plugin GUIs](NOTES.md#plugin-guis-floating-and-three-invariants)
 
