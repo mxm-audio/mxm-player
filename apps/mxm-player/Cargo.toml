@@ -2,7 +2,7 @@
 name         = "mxm-player"
 # Two binaries live here (the player and its CLI); `cargo run` means the player.
 default-run  = "mxm-player"
-version      = "0.1.0"
+version      = "0.1.1"
 edition      = "2024"
 rust-version = "1.95"
 license = "GPL-3.0-or-later"
