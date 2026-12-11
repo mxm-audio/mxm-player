@@ -16,9 +16,9 @@ The harnesses MXM Player's tests drive it with, as a library every plugin's host
   `fixtures`, as the xtask staged them on this system
 
 They were the player's `tests/app_harness` and `tests/harness` modules until each plugin's tests
-through the player moved to `plugins/<plugin>/host-tests` (`plans/plan-repo-split.md` in the
-private archive, Phase 1), in each product's own repository. How to use each, and what each can and
-cannot see, is in [`apps/mxm-player/NOTES.md`](../mxm-player/NOTES.md) *Verification detail*.
+through the player moved to `plugins/<plugin>/host-tests`, in each product's own repository. How to
+use each, and what each can and cannot see, is in
+[`apps/mxm-player/NOTES.md`](../mxm-player/NOTES.md) *Verification detail*.
 
 # Ownership
 

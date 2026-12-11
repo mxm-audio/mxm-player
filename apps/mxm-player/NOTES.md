@@ -4,7 +4,7 @@ The detail behind this folder's AGENTS.md: history, measurements, rationale and 
 AGENTS.md is the contract; this file is the reference it links to.
 
 References kept from the monorepo: `plans/…` and `scripts/capture_player.ps1` are files of the
-former `mxm-collection` monorepo, kept in the private archive and not in this repository.
+former `mxm-collection` monorepo, not in this repository.
 `docs/known-issues.md` was one of them too and is now mxm-kit's
 [`docs/known-issues.md`](https://github.com/mxm-audio/mxm-kit/blob/main/docs/known-issues.md).
 `plugins/<plugin>/…`, `plugins/<plugin>/host-tests` included, is a path inside that product's own
@@ -28,8 +28,7 @@ plugin's host tests share. **A plugin's tests through the player belong to that 
 `plugins/<plugin>/host-tests` (`cargo test -p <plugin>-host-tests`), with their fixtures; this
 player's own tests use mxm-mono-01 only as the reference instrument and the fixture plugins for
 hostile cases. Its design brief is `docs/briefs/mxm-player.md`. Current work that
-touches the player is owned by its plan or handover in `plans/` (`plans/AGENTS.md` in the private archive); durable
-behavior stays here.
+touches the player is owned by its plan or handover in `plans/`; durable behavior stays here.
 
 Does not own the fixtures it loads — see [`tests/clap-fixtures/AGENTS.md`](../../tests/clap-fixtures/AGENTS.md).
 
@@ -673,7 +672,7 @@ no way — from the interface, from a script, from anywhere — to ask it for th
 - **`MXM_PLAYER_THEME` overrides the saved choice for one run and is never written back.** It is
   `MXM_EDITOR_THEME`'s opposite number for the host, and it exists for the same reason: a
   screenshot pair needs a known theme without disturbing what the person using the machine chose.
-  `scripts/capture_player.ps1` (in the private archive) opens the player under it and then drives `theme dark` over the CLI,
+  `scripts/capture_player.ps1` opens the player under it and then drives `theme dark` over the CLI,
   so both halves of a pair come from one launch and one scene. Before this landed, the only route
   to a dark host was editing the developer's Windows theme — a change to their machine to
   photograph ours.
@@ -2236,8 +2235,7 @@ production path; bundle helpers and tests may name products.
 
 The three-second wedge timer covers an outstanding Stop, not an ordinary-process watchdog. Capture
 the stop initiator, callback phase and thread stacks before attributing a timeout to plugin code;
-`plans/handover-2026-09-06-player-wedge.md` (in the private archive) owns
-the unresolved incident.
+the player wedge of 2026-09-06 is unresolved.
 
 ### Auditioning a plugin here, with no window and no sound card
 
@@ -2280,9 +2278,8 @@ playing it with a MIDI keyboard.
 
 ## One instance path, one transport, one atomic write
 
-The architecture audit (the archive's `plans/plan-architecture-audit.md`) found the player's offline
-host loop written beside the live one rather than from it, and four copies of helpers that had begun
-to disagree.
+The architecture audit found the player's offline host loop written beside the live one rather than
+from it, and four copies of helpers that had begun to disagree.
 
 - **Export ignored tempo.** A tempo-synced LFO or delay exported at its free rate. The render and
   every effect now run under a playing transport from the sequence's first beat at the export's tempo

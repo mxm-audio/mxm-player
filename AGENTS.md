@@ -123,8 +123,7 @@ It is one of the MXM products, each in its own repository under
 [github.com/mxm-audio](https://github.com/mxm-audio), built on the MIT-licensed
 [mxm-kit](https://github.com/mxm-audio/mxm-kit) — the design system, keyboard navigation, presets,
 modulation, the control map and the checks every plugin shares. Until 2026-10 all of it was one
-repository (`mxm-collection`); references to `plans/` name its design history, which stays in
-a private archive.
+repository.
 
 Reference-quality open source: clarity beats cleverness, and every nontrivial algorithm names the
 technique or paper it comes from.

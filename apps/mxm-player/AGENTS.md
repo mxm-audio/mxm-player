@@ -19,8 +19,8 @@ The reasoning, history and measurements behind each rule are in [NOTES.md](NOTES
 - Tests drive it through [`apps/mxm-player-harness`](../mxm-player-harness/AGENTS.md). **A plugin's tests
   through the player belong to that plugin**, in its repository's `plugins/<plugin>/host-tests`; this
   player's own use mxm-mono-01 only as the reference instrument and the fixture plugins for hostile cases.
-- Design brief: `docs/briefs/mxm-player.md`. Current work belongs to its plan or handover in `plans/` (private
-  archive); durable behavior stays here. [NOTES.md § Ownership](NOTES.md#ownership-in-full)
+- Design brief: `docs/briefs/mxm-player.md`. Current work belongs to its plan or handover in `plans/`;
+  durable behavior stays here. [NOTES.md § Ownership](NOTES.md#ownership-in-full)
 
 # Local Contracts
 

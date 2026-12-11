@@ -3,8 +3,7 @@
 //! # Floating, not embedded
 //!
 //! The plugin creates and owns a top-level window; the player never gives it a parent. Embedding —
-//! a plugin's window living inside ours — was rejected for reasons that are recorded in
-//! `plans/plan-plugin-gui-hosting.md` §6 (in the private archive), the shortest of which is that
+//! a plugin's window living inside ours — was rejected for several reasons. The shortest is that
 //! **Wayland has no cross-process embedding primitive at all**, so CLAP does not embed there.
 //! Floating works everywhere and needs no per-platform code here.
 //!
